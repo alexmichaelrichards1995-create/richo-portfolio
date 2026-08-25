@@ -127,6 +127,9 @@ function createYouTubeRouter(options = {}) {
   });
 
   router.get('/callback', async (req, res) => {
+    if (!config.clientId || !config.clientSecret || !config.redirectUri || !config.stateSecret) {
+      return res.status(503).json({ error: 'YouTube OAuth is not configured' });
+    }
     const state = readState(req.query.state, config.stateSecret);
     if (!state || !req.query.code) return res.status(400).json({ error: 'Invalid OAuth callback' });
     try {
