@@ -145,10 +145,12 @@ function createYouTubeRouter(options = {}) {
         }),
       });
       const tokens = await parseResponse(response);
+      const existing = (await tokenStore.get('richo-youtube')) || {};
       await tokenStore.set('richo-youtube', {
+        ...existing,
         access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        scope: tokens.scope,
+        refresh_token: tokens.refresh_token || existing.refresh_token,
+        scope: tokens.scope || existing.scope,
         expires_at: Date.now() + Number(tokens.expires_in || 3600) * 1000,
       });
       await audit('youtube.connected', { scope: tokens.scope });
