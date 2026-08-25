@@ -202,7 +202,7 @@ function createYouTubeRouter(options = {}) {
     if (!title || title.length > 100) return res.status(400).json({ error: 'title is required and must be 100 characters or fewer' });
     if (!['private', 'unlisted'].includes(privacyStatus)) return res.status(400).json({ error: 'Initial uploads must be private or unlisted' });
     const publishAt = req.body.publishAt ? new Date(req.body.publishAt) : null;
-    if (publishAt && (Number.isNaN(publishAt.getTime()) || privacyStatus !== 'private')) {
+    if (publishAt && (Number.isNaN(publishAt.getTime()) || publishAt.getTime() <= Date.now() || privacyStatus !== 'private')) {
       return res.status(400).json({ error: 'publishAt must be a valid future timestamp and requires private status' });
     }
     const url = new URL(YOUTUBE_UPLOAD + '/videos');
