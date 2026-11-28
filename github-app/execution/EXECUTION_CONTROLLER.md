@@ -102,3 +102,27 @@ This package must remain incapable of:
 - changing DNS;
 - merging PR #34;
 - treating CI success as owner approval.
+
+
+## Shared staging-ledger design candidate
+
+A separate design package exists under `execution/staging-candidate/`.
+
+Status: **DESIGN CANDIDATE ONLY / NO REMOTE DATABASE / NO STAGING MIGRATION AUTHORITY**.
+
+It adds the review contract for:
+- environment + tenant isolation with fail-closed RLS context;
+- dedicated staging database separation;
+- TLS with CA verification;
+- NOLOGIN least-privilege owner/writer/reader roles;
+- bounded pool, statement timeout and lock timeout;
+- transaction-scoped advisory-lock namespace in addition to nonce uniqueness and row locks;
+- append-only authorization revocation checked before every future mutating action;
+- append-only receipt-chain checkpoints;
+- minimum 400-day evidence retention and JSONL export manifest requirements;
+- fresh-database disaster-recovery rehearsal with chain/checkpoint/replay verification;
+- explicit migration sequence from the local/CI ledger to a future owner-approved shared staging ledger.
+
+The SQL file is an `.example` candidate, not a canonical Marketplace migration. Writer raw-table DML is intentionally not granted. Any future write surface must be introduced as separately reviewed narrow SECURITY DEFINER functions or an equivalent least-privilege mechanism.
+
+No real shared staging ledger, remote role, credential, migration or provider resource exists.
