@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "status": "DESIGN_CANDIDATE_NO_EXECUTION_AUTHORITY",
+  "environment": "staging",
+  "tenant_isolation": {
+    "required": true,
+    "session_settings": [
+      "app.environment",
+      "app.tenant_id"
+    ],
+    "rls_required": true,
+    "fail_closed_on_missing_context": true
+  },
+  "database": {
+    "dedicated": true,
+    "customer_supabase_reuse": false,
+    "legacy_db_reuse": false,
+    "production_db_reuse": false,
+    "public_ingress": false,
+    "tls_required": true,
+    "verify_ca_required": true,
+    "application_name": "richo-staging-executor",
+    "max_pool_connections": 8,
+    "statement_timeout_ms": 15000,
+    "lock_timeout_ms": 5000
+  },
+  "roles": {
+    "owner": {
+      "name": "richo_exec_ledger_owner",
+      "login": false,
+      "superuser": false,
+      "createdb": false,
+      "createrole": false,
+      "replication": false,
+      "bypassrls": false
+    },
+    "writer": {
+      "name": "richo_exec_ledger_writer",
+      "login": false,
+      "superuser": false,
+      "createdb": false,
+      "createrole": false,
+      "replication": false,
+      "bypassrls": false
+    },
+    "reader": {
+      "name": "richo_exec_ledger_reader",
+      "login": false,
+      "superuser": false,
+      "createdb": false,
+      "createrole": false,
+      "replication": false,
+      "bypassrls": false
+    }
+  },
+  "advisory_lock": {
+    "required": true,
+    "namespace": "richo-staging-ledger:v1",
+    "transaction_scoped": true,
+    "unique_nonce_still_required": true,
+    "row_lock_still_required": true
+  },
+  "revocation": {
+    "append_only": true,
+    "recheck_before_each_mutating_action": true,
+    "rollback_implied": false
+  },
+  "checkpoints": {
+    "append_only": true,
+    "hash_algorithm": "sha256",
+    "external_anchor_enabled": false
+  },
+  "retention": {
+    "minimum_days": 400,
+    "application_hard_delete_allowed": false,
+    "export_before_archive_or_delete": true,
+    "format": "jsonl",
+    "manifest_sha256_required": true,
+    "raw_nonce_export_allowed": false
+  },
+  "disaster_recovery": {
+    "fresh_database_restore_required": true,
+    "receipt_chain_reverify_required": true,
+    "replay_protection_reverify_required": true,
+    "checkpoint_head_match_required": true
+  },
+  "approvals": {
+    "provision_staging_database": false,
+    "create_remote_roles": false,
+    "install_staging_credentials": false,
+    "apply_remote_schema": false,
+    "enable_real_mutation_adapters": false,
+    "production_promotion": false
+  }
+}
