@@ -214,5 +214,5 @@ test('staging shared-ledger candidate is tenant-isolated, least-privilege and ac
   assert.match(validator, /Staging ledger design candidate validated/)
   assert.match(candidateTests, /owner-gated/)
   assert.match(packageJson.scripts['staging-ledger:validate'], /validate-staging-ledger-candidate/)
-  assert.match(packageJson.scripts.check, /staging-candidate\\/validate-staging-ledger-candidate\\.mjs/)
+  assert.ok(packageJson.scripts.check.includes('staging-candidate/validate-staging-ledger-candidate.mjs'))
 })
