@@ -2,7 +2,7 @@
 
 Status: **DESIGN CANDIDATE ONLY / NO STAGING DATABASE / NO MIGRATION AUTHORITY / NO PROVIDER ACTIVATION**
 
-This package extends the verified local/CI execution ledger into a reviewable design for a future shared staging ledger. It does not provision a database, create remote roles, install secrets, alter GitHub configuration, or authorize any staging mutation.
+This package extends the verified local/CI execution ledger into a reviewable design for a future shared staging ledger. Any real staging executor must use a durable shared nonce ledger so replay state survives process, container, and worker boundaries. It does not provision a database, create remote roles, install secrets, alter GitHub configuration, or authorize any staging mutation.
 
 ## Security boundary
 
