@@ -1,0 +1,157 @@
+-- DESIGN CANDIDATE ONLY. Do not apply to any remote or production database without explicit owner approval.
+-- Intended for review and isolated local/CI validation only.
+
+CREATE SCHEMA IF NOT EXISTS execution_staging_candidate;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'richo_exec_ledger_owner') THEN
+    CREATE ROLE richo_exec_ledger_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'richo_exec_ledger_writer') THEN
+    CREATE ROLE richo_exec_ledger_writer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'richo_exec_ledger_reader') THEN
+    CREATE ROLE richo_exec_ledger_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS execution_staging_candidate.authorization_sessions (
+  tenant_id text NOT NULL CHECK (length(tenant_id) BETWEEN 1 AND 128),
+  environment text NOT NULL DEFAULT 'staging' CHECK (environment = 'staging'),
+  authorization_id text NOT NULL,
+  nonce_hash char(64) NOT NULL,
+  owner_key_fingerprint char(64) NOT NULL,
+  source_sha char(40) NOT NULL,
+  image_digest char(71) NOT NULL,
+  provider text NOT NULL,
+  region text NOT NULL,
+  requested_spend_aud_cents bigint NOT NULL CHECK (requested_spend_aud_cents >= 0),
+  state text NOT NULL DEFAULT 'OPEN' CHECK (state IN ('OPEN','SUCCEEDED','FAILED','REVOKED')),
+  receipt_count bigint NOT NULL DEFAULT 0 CHECK (receipt_count >= 0),
+  last_receipt_hash char(64) NOT NULL DEFAULT repeat('0',64),
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz,
+  PRIMARY KEY (tenant_id, environment, authorization_id),
+  UNIQUE (tenant_id, environment, nonce_hash)
+);
+
+CREATE TABLE IF NOT EXISTS execution_staging_candidate.execution_receipts (
+  tenant_id text NOT NULL,
+  environment text NOT NULL CHECK (environment = 'staging'),
+  authorization_id text NOT NULL,
+  sequence bigint NOT NULL CHECK (sequence > 0),
+  action_id text NOT NULL,
+  adapter text NOT NULL,
+  state text NOT NULL CHECK (state IN ('SUCCEEDED','FAILED','COMPENSATED')),
+  occurred_at timestamptz NOT NULL,
+  source_sha char(40) NOT NULL,
+  image_digest char(71) NOT NULL,
+  nonce_hash char(64) NOT NULL,
+  summary text NOT NULL CHECK (char_length(summary) BETWEEN 1 AND 240),
+  execution_mode text NOT NULL CHECK (execution_mode = 'MOCK_ONLY'),
+  prev_receipt_hash char(64) NOT NULL,
+  receipt_hash char(64) NOT NULL,
+  PRIMARY KEY (tenant_id, environment, authorization_id, sequence),
+  UNIQUE (tenant_id, environment, receipt_hash),
+  FOREIGN KEY (tenant_id, environment, authorization_id)
+    REFERENCES execution_staging_candidate.authorization_sessions(tenant_id, environment, authorization_id)
+);
+
+CREATE TABLE IF NOT EXISTS execution_staging_candidate.authorization_revocations (
+  tenant_id text NOT NULL,
+  environment text NOT NULL CHECK (environment = 'staging'),
+  authorization_id text NOT NULL,
+  revocation_id text NOT NULL,
+  reason_code text NOT NULL,
+  actor_key_fingerprint char(64) NOT NULL,
+  revoked_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, environment, authorization_id, revocation_id),
+  FOREIGN KEY (tenant_id, environment, authorization_id)
+    REFERENCES execution_staging_candidate.authorization_sessions(tenant_id, environment, authorization_id)
+);
+
+CREATE TABLE IF NOT EXISTS execution_staging_candidate.receipt_checkpoints (
+  tenant_id text NOT NULL,
+  environment text NOT NULL CHECK (environment = 'staging'),
+  authorization_id text NOT NULL,
+  sequence bigint NOT NULL CHECK (sequence >= 0),
+  chain_head_hash char(64) NOT NULL,
+  checkpoint_hash char(64) NOT NULL,
+  checkpointed_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, environment, authorization_id, sequence, checkpoint_hash),
+  FOREIGN KEY (tenant_id, environment, authorization_id)
+    REFERENCES execution_staging_candidate.authorization_sessions(tenant_id, environment, authorization_id)
+);
+
+ALTER TABLE execution_staging_candidate.authorization_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE execution_staging_candidate.execution_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE execution_staging_candidate.authorization_revocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE execution_staging_candidate.receipt_checkpoints ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE execution_staging_candidate.authorization_sessions FORCE ROW LEVEL SECURITY;
+ALTER TABLE execution_staging_candidate.execution_receipts FORCE ROW LEVEL SECURITY;
+ALTER TABLE execution_staging_candidate.authorization_revocations FORCE ROW LEVEL SECURITY;
+ALTER TABLE execution_staging_candidate.receipt_checkpoints FORCE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION execution_staging_candidate.context_tenant()
+RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT nullif(current_setting('app.tenant_id', true), '')
+$$;
+
+CREATE OR REPLACE FUNCTION execution_staging_candidate.context_environment()
+RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT nullif(current_setting('app.environment', true), '')
+$$;
+
+CREATE POLICY authorization_sessions_isolation ON execution_staging_candidate.authorization_sessions
+  USING (tenant_id = execution_staging_candidate.context_tenant()
+         AND environment = execution_staging_candidate.context_environment())
+  WITH CHECK (tenant_id = execution_staging_candidate.context_tenant()
+              AND environment = execution_staging_candidate.context_environment());
+
+CREATE POLICY execution_receipts_isolation ON execution_staging_candidate.execution_receipts
+  USING (tenant_id = execution_staging_candidate.context_tenant()
+         AND environment = execution_staging_candidate.context_environment())
+  WITH CHECK (tenant_id = execution_staging_candidate.context_tenant()
+              AND environment = execution_staging_candidate.context_environment());
+
+CREATE POLICY authorization_revocations_isolation ON execution_staging_candidate.authorization_revocations
+  USING (tenant_id = execution_staging_candidate.context_tenant()
+         AND environment = execution_staging_candidate.context_environment())
+  WITH CHECK (tenant_id = execution_staging_candidate.context_tenant()
+              AND environment = execution_staging_candidate.context_environment());
+
+CREATE POLICY receipt_checkpoints_isolation ON execution_staging_candidate.receipt_checkpoints
+  USING (tenant_id = execution_staging_candidate.context_tenant()
+         AND environment = execution_staging_candidate.context_environment())
+  WITH CHECK (tenant_id = execution_staging_candidate.context_tenant()
+              AND environment = execution_staging_candidate.context_environment());
+
+CREATE OR REPLACE FUNCTION execution_staging_candidate.guard_append_only()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'staging ledger evidence is append-only';
+END;
+$$;
+
+CREATE TRIGGER receipts_append_only
+BEFORE UPDATE OR DELETE ON execution_staging_candidate.execution_receipts
+FOR EACH ROW EXECUTE FUNCTION execution_staging_candidate.guard_append_only();
+
+CREATE TRIGGER revocations_append_only
+BEFORE UPDATE OR DELETE ON execution_staging_candidate.authorization_revocations
+FOR EACH ROW EXECUTE FUNCTION execution_staging_candidate.guard_append_only();
+
+CREATE TRIGGER checkpoints_append_only
+BEFORE UPDATE OR DELETE ON execution_staging_candidate.receipt_checkpoints
+FOR EACH ROW EXECUTE FUNCTION execution_staging_candidate.guard_append_only();
+
+REVOKE ALL ON SCHEMA execution_staging_candidate FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA execution_staging_candidate FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA execution_staging_candidate FROM PUBLIC;
+
+GRANT USAGE ON SCHEMA execution_staging_candidate TO richo_exec_ledger_writer, richo_exec_ledger_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA execution_staging_candidate TO richo_exec_ledger_reader;
+-- Writer DML remains intentionally ungranted in this design candidate.
+-- A future approved migration must expose narrowly scoped SECURITY DEFINER functions instead of raw table DML.
