@@ -51,7 +51,7 @@ async function upsertSubscription(accountId, record) {
         status = EXCLUDED.status,
         updated_at = now()
       RETURNING *`;
-    const values = [accountId, record.account_login || null, record.plan_id, record.plan_name || null, record.monthly_price_in_cents || null, record.status || 'active', record.billing_cycle_start || null];
+    const values = [accountId, record.account_login || null, record.plan_id, record.plan_name || null, record.monthly_price_in_cents ?? null, record.status || 'active', record.billing_cycle_start || null];
     const client = await pgPool.connect();
     try {
       const res = await client.query(sql, values);
