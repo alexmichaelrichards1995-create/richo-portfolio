@@ -44,7 +44,7 @@ async function upsertSubscription(accountId, plan) {
     account_login: plan.account_login || null,
     plan_id: plan.id,
     plan_name: plan.name,
-    monthly_price_in_cents: plan.monthly_price_in_cents || null,
+    monthly_price_in_cents: plan.monthly_price_in_cents ?? null,
     status: 'active',
     billing_cycle_start: null,
     updated_at: new Date().toISOString()
