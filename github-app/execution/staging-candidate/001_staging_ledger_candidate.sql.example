@@ -156,7 +156,7 @@ RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, execution_staging_candidate
-AS $
+AS $guard$
 DECLARE
   context_tenant text;
   context_environment text;
@@ -203,7 +203,7 @@ BEGIN
     RAISE EXCEPTION 'authorization revoked';
   END IF;
 END;
-$;
+$guard$;
 
 ALTER FUNCTION execution_staging_candidate.assert_authorization_active(text, text, text)
   OWNER TO richo_exec_ledger_owner;
