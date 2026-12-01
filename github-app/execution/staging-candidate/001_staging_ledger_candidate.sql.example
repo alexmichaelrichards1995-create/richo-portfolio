@@ -147,11 +147,81 @@ CREATE TRIGGER checkpoints_append_only
 BEFORE UPDATE OR DELETE ON execution_staging_candidate.receipt_checkpoints
 FOR EACH ROW EXECUTE FUNCTION execution_staging_candidate.guard_append_only();
 
+CREATE OR REPLACE FUNCTION execution_staging_candidate.assert_authorization_active(
+  p_tenant_id text,
+  p_environment text,
+  p_authorization_id text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, execution_staging_candidate
+AS $
+DECLARE
+  context_tenant text;
+  context_environment text;
+  session_state text;
+  revoked boolean;
+BEGIN
+  context_tenant := nullif(current_setting('app.tenant_id', true), '');
+  context_environment := nullif(current_setting('app.environment', true), '');
+
+  IF context_tenant IS NULL OR context_environment IS NULL THEN
+    RAISE EXCEPTION 'staging ledger context missing' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_environment <> 'staging'
+     OR context_environment <> p_environment
+     OR context_tenant <> p_tenant_id THEN
+    RAISE EXCEPTION 'staging ledger context mismatch' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT state
+    INTO session_state
+    FROM execution_staging_candidate.authorization_sessions
+   WHERE tenant_id = p_tenant_id
+     AND environment = p_environment
+     AND authorization_id = p_authorization_id;
+
+  IF session_state IS NULL THEN
+    RAISE EXCEPTION 'authorization session unavailable' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF session_state <> 'OPEN' THEN
+    RAISE EXCEPTION 'authorization session is not active';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM execution_staging_candidate.authorization_revocations
+     WHERE tenant_id = p_tenant_id
+       AND environment = p_environment
+       AND authorization_id = p_authorization_id
+  ) INTO revoked;
+
+  IF revoked THEN
+    RAISE EXCEPTION 'authorization revoked';
+  END IF;
+END;
+$;
+
+ALTER FUNCTION execution_staging_candidate.assert_authorization_active(text, text, text)
+  OWNER TO richo_exec_ledger_owner;
+
 REVOKE ALL ON SCHEMA execution_staging_candidate FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA execution_staging_candidate FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA execution_staging_candidate FROM PUBLIC;
 
-GRANT USAGE ON SCHEMA execution_staging_candidate TO richo_exec_ledger_writer, richo_exec_ledger_reader;
+GRANT USAGE ON SCHEMA execution_staging_candidate TO richo_exec_ledger_owner, richo_exec_ledger_writer, richo_exec_ledger_reader;
+GRANT SELECT ON execution_staging_candidate.authorization_sessions,
+                execution_staging_candidate.authorization_revocations
+  TO richo_exec_ledger_owner;
 GRANT SELECT ON ALL TABLES IN SCHEMA execution_staging_candidate TO richo_exec_ledger_reader;
+GRANT EXECUTE ON FUNCTION execution_staging_candidate.context_tenant()
+  TO richo_exec_ledger_writer, richo_exec_ledger_reader;
+GRANT EXECUTE ON FUNCTION execution_staging_candidate.context_environment()
+  TO richo_exec_ledger_writer, richo_exec_ledger_reader;
+GRANT EXECUTE ON FUNCTION execution_staging_candidate.assert_authorization_active(text, text, text)
+  TO richo_exec_ledger_writer, richo_exec_ledger_reader;
 -- Writer DML remains intentionally ungranted in this design candidate.
 -- A future approved migration must expose narrowly scoped SECURITY DEFINER functions instead of raw table DML.
