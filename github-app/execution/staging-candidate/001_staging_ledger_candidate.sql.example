@@ -218,9 +218,9 @@ GRANT SELECT ON execution_staging_candidate.authorization_sessions,
   TO richo_exec_ledger_owner;
 GRANT SELECT ON ALL TABLES IN SCHEMA execution_staging_candidate TO richo_exec_ledger_reader;
 GRANT EXECUTE ON FUNCTION execution_staging_candidate.context_tenant()
-  TO richo_exec_ledger_writer, richo_exec_ledger_reader;
+  TO richo_exec_ledger_owner, richo_exec_ledger_writer, richo_exec_ledger_reader;
 GRANT EXECUTE ON FUNCTION execution_staging_candidate.context_environment()
-  TO richo_exec_ledger_writer, richo_exec_ledger_reader;
+  TO richo_exec_ledger_owner, richo_exec_ledger_writer, richo_exec_ledger_reader;
 GRANT EXECUTE ON FUNCTION execution_staging_candidate.assert_authorization_active(text, text, text)
   TO richo_exec_ledger_writer, richo_exec_ledger_reader;
 -- Writer DML remains intentionally ungranted in this design candidate.
